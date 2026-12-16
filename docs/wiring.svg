@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" font-family="system-ui, -apple-system, 'Noto Sans KR', sans-serif" font-size="13" role="img" aria-label="Wiring diagram">
+<rect width="760" height="440" fill="#ffffff"/>
+<g fill="none" stroke="#2a78d6" stroke-width="2.5"><path d="M128 72H264M368 72H560M560 352H128"/></g>
+<g fill="none" stroke="#8a887f" stroke-width="1.25"><path d="M224 72V112M224 140V192M408 72V112M408 140V192M440 216H456M544 216H560M440 248H560M440 280H560M316 296V352"/>
+<rect x="24" y="48" width="104" height="328" rx="8"/><rect x="194" y="112" width="60" height="28" rx="6"/><rect x="378" y="112" width="60" height="28" rx="6"/><rect x="192" y="192" width="248" height="104" rx="8"/><rect x="456" y="196" width="88" height="40" rx="6"/><rect x="560" y="48" width="176" height="328" rx="8"/></g>
+<rect x="264" y="52" width="104" height="40" rx="8" fill="#e4eefa" stroke="#2a78d6" stroke-width="2"/>
+<g fill="#2a78d6"><circle cx="224" cy="72" r="4"/><circle cx="408" cy="72" r="4"/><circle cx="316" cy="352" r="4"/></g>
+<g fill="#1a1a19" font-weight="600"><text x="116" y="77" text-anchor="end">+</text><text x="76" y="212" text-anchor="middle">18650</text><text x="116" y="357" text-anchor="end">−</text><text x="316" y="77" text-anchor="middle">5Ω (10Ω ×2)</text><text x="300" y="242" text-anchor="middle">Arduino Nano</text><text x="570" y="77">LOAD</text><text x="648" y="136" text-anchor="middle">D4184 MOSFET module</text><text x="570" y="221">+</text><text x="570" y="253">PWM</text><text x="570" y="285">GND</text><text x="570" y="357">−</text><text x="500" y="212" text-anchor="middle" font-size="11.5">Boost</text></g>
+<g fill="#1a1a19" font-size="11.5" text-anchor="middle"><text x="224" y="130">10kΩ</text><text x="408" y="130">10kΩ</text><text x="500" y="228">5V → 10V</text></g>
+<g fill="#5f5e58" font-size="11.5"><text x="224" y="210" text-anchor="middle">A0</text><text x="400" y="210" text-anchor="middle">A1</text><text x="300" y="260" text-anchor="middle">USB power</text><text x="316" y="288" text-anchor="middle">GND</text><text x="432" y="224" text-anchor="end">5V</text><text x="432" y="252" text-anchor="end">D9</text><text x="432" y="284" text-anchor="end">GND</text><text x="24" y="412">Boost converter VIN− / VOUT− are tied to Nano GND and module −. Thick line = discharge current.</text></g>
+</svg>
