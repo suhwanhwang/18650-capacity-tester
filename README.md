@@ -16,7 +16,7 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 
 `capacity_tester_lcd`는 Arduino Library Manager의 **LiquidCrystal I2C** (Frank de Brabander)가 필요합니다.
 
-## 부품 (채널 1개)
+## 부품
 
 | 부품 | 수량 |
 | --- | --- |
@@ -34,13 +34,13 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 
 ![배선도](docs/wiring.svg)
 
-| 연결 | 채널 1 | 채널 2 (`capacity_tester`만, 선택) |
-| --- | --- | --- |
-| 셀(+) → 10kΩ → | A0 | A2 |
-| LOAD → 10kΩ → | A1 | A3 |
-| 모듈 PWM | D9 | D10 |
-| 모듈 + | Boost converter VOUT+ (10V) | 같은 VOUT+ |
-| 모듈 −, 모듈 GND, 셀(−) | Nano GND | Nano GND |
+| 연결 | Nano |
+| --- | --- |
+| 셀(+) → 10kΩ → | A0 |
+| LOAD → 10kΩ → | A1 |
+| 모듈 PWM | D9 |
+| 모듈 + | Boost converter VOUT+ (10V) |
+| 모듈 −, 모듈 GND, 셀(−) | GND |
 
 - Boost converter: VIN+ → Nano 5V, VIN−·VOUT− → GND
 - 방전 경로: 셀(+) → 5Ω → LOAD, 모듈 − → 셀(−). 굵고 짧은 선을 씁니다.
@@ -86,8 +86,6 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 5. 4.2V로 완충한 셀을 끼우면 약 5초 뒤 시작합니다.
 6. `DONE`이 나오면 셀을 빼고 충전합니다.
 
-`capacity_tester_lcd`는 셀 1개만 잽니다. 셀 2개를 동시에 재려면 `capacity_tester`의 `CHANNELS`를 2로 바꿉니다.
-
 ### 설정 메뉴 (`capacity_tester_lcd`)
 
 측정 중이 아닐 때 MENU를 누르면 LCD에 설정 화면이 열립니다. MENU로 다음 항목, +/−로 값을 바꾸고, 마지막 "Save and exit"에서 MENU를 누르면 EEPROM에 저장됩니다. MENU를 2초 누르거나 30초 동안 아무것도 누르지 않아도 저장하고 나갑니다. 버튼을 누르고 있으면 값이 계속 바뀌고, 3초가 지나면 10배씩 바뀝니다.
@@ -106,8 +104,8 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 이어서 재는 것은 Nano 전원이 꺼지거나 리셋된 경우에만 됩니다. Nano가 켜진 채로 측정 중에 셀을 빼면 약 5초 뒤 배선 문제로 보고 `ERROR`로 멈추며, 같은 셀을 다시 끼우거나 리셋해도 이어서 재지 않습니다. 측정 중에 셀을 빼야 한다면 USB를 먼저 빼서 전원을 끈 뒤 셀을 빼고, 다시 끼운 다음 USB를 꽂습니다.
 
 ```
-CH1: start
-CH1: 3.728 V, 690 mA, 2 mAh, 0.01 Wh, 0.1 min
+start
+3.728 V, 690 mA, 2 mAh, 0.01 Wh, 0.1 min
 ```
 
 Serial Monitor를 다시 열거나 새로 업로드하면 Nano가 리셋됩니다. `capacity_tester`는 누적값이 사라지고, `capacity_tester_lcd`는 위처럼 이어서 잽니다.
