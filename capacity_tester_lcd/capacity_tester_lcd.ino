@@ -21,16 +21,17 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 
-const byte CHANNELS = 1;  // set to 2 to use both channels
+// ---- Defaults: all of these can be changed later in the LCD setup menu ----
+const byte DEFAULT_CHANNELS = 1;  // 2 to use both channels
 
-// ---- Measure these with a multimeter and edit ----
-const float VCC_VOLTS = 5.23;              // actual voltage on the Nano 5V pin
-const float R_OHMS[2] = { 5.0, 5.0 };    // actual load resistors: channel 1, channel 2
+const float DEFAULT_VCC_VOLTS = 5.23;          // actual voltage on the Nano 5V pin
+const float DEFAULT_R_OHMS[2] = { 5.0, 5.0 };  // actual load resistors: channel 1, channel 2
 
-// ---- Settings ----
-const float CUTOFF_VOLTS    = 3.00;  // stop discharging at this cell voltage (under load)
+const float DEFAULT_CUTOFF_VOLTS = 3.00;  // stop discharging at this cell voltage (under load)
+
+// ---- Fixed settings ----
 const float MIN_START_VOLTS = 4.00;  // refuse to start if the cell is not charged
-const float MAX_SAFE_VOLTS  = 4.35;  // above this: wrong wiring, wrong cell or wrong VCC_VOLTS
+const float MAX_SAFE_VOLTS  = 4.35;  // above this: wrong wiring, wrong cell or wrong VCC setting
 const float MIN_CURRENT_RATIO = 0.80;  // below this fraction of V/R the load is not working
 const byte  STABLE_SAMPLES    = 5;     // samples needed to start, or to report a fault
 
@@ -74,11 +75,27 @@ Channel ch[2];
 LiquidCrystal_I2C *lcd = NULL;  // stays NULL when no LCD answers
 const unsigned long LCD_REINIT_MS = 60000;  // re-initialise the LCD every minute
 
+// ---- Settings, kept in EEPROM and changed with the buttons ----
+struct Settings {
+  uint16_t magic;
+  uint8_t channels;
+  float cutoff, vcc, r[2];
+  uint8_t check;
+};
+const uint16_t SETTINGS_MAGIC = 0x5E71;
+const int SETTINGS_ADDR = 128;     // after the two measurement records
+Settings cfg;
+
+// ---- Buttons: tact switches from each pin to GND (internal pull-ups, no resistors) ----
+const byte PIN_BTN[3] = { 2, 3, 4 };   // MENU, +, -
+enum { BTN_MENU, BTN_UP, BTN_DOWN };
+const unsigned long DEBOUNCE_MS = 30, LONG_PRESS_MS = 2000, MENU_TIMEOUT_MS = 30000;
+
 float readVolts(byte pin) {
   analogRead(pin);  // discard the first reading after switching channel
   unsigned long sum = 0;
   for (byte i = 0; i < 32; i++) sum += analogRead(pin);
-  return (sum / 32.0) * VCC_VOLTS / 1024.0;
+  return (sum / 32.0) * cfg.vcc / 1024.0;
 }
 
 bool i2cAnswers(byte address) {
@@ -247,7 +264,7 @@ void updateWaiting(byte i) {
 void updateRestored(byte i, float lastVolts) {
   Channel &c = ch[i];
   bool fresh = chargedCell(c) && c.volts > lastVolts + RESUME_MARGIN;
-  bool same = c.state == PAUSED && c.volts > CUTOFF_VOLTS && c.volts <= lastVolts + RESUME_MARGIN;
+  bool same = c.state == PAUSED && c.volts > cfg.cutoff && c.volts <= lastVolts + RESUME_MARGIN;
   if (!fresh && !same) {
     c.count = 0;
     return;
@@ -271,7 +288,7 @@ void updateRestored(byte i, float lastVolts) {
 
 void updateRunning(byte i) {
   Channel &c = ch[i];
-  c.amps = (c.volts - readVolts(PIN_DRAIN[i])) / R_OHMS[i];
+  c.amps = (c.volts - readVolts(PIN_DRAIN[i])) / cfg.r[i];
   if (c.amps < 0) c.amps = 0;
 
   unsigned long now = millis();
@@ -280,7 +297,7 @@ void updateRunning(byte i) {
   c.mAh += c.amps * 1000.0 * hours;
   c.mWh += c.amps * c.volts * 1000.0 * hours;
 
-  if (c.amps < MIN_CURRENT_RATIO * c.volts / R_OHMS[i]) {
+  if (c.amps < MIN_CURRENT_RATIO * c.volts / cfg.r[i]) {
     c.count++;
   } else {
     c.count = 0;
@@ -288,7 +305,7 @@ void updateRunning(byte i) {
     c.resumed = false;
   }
   bool noLoad = c.count >= STABLE_SAMPLES;
-  if (c.volts > CUTOFF_VOLTS && !noLoad) {
+  if (c.volts > cfg.cutoff && !noLoad) {
     if (now - c.savedMs >= SAVE_EVERY_MS) saveChannel(i);
     return;
   }
@@ -315,19 +332,263 @@ void updateRunning(byte i) {
   printStatus(i);
 }
 
+// ---------- settings ----------
+uint8_t settingsCheck(const Settings &t) {
+  const uint8_t *p = (const uint8_t *)&t;
+  uint8_t x = 0xA5;
+  for (byte k = 0; k < offsetof(Settings, check); k++) x = (x << 1 | x >> 7) ^ p[k];
+  return x;
+}
+
+void defaultSettings() {
+  cfg.magic = SETTINGS_MAGIC;
+  cfg.channels = DEFAULT_CHANNELS;
+  cfg.cutoff = DEFAULT_CUTOFF_VOLTS;
+  cfg.vcc = DEFAULT_VCC_VOLTS;
+  cfg.r[0] = DEFAULT_R_OHMS[0];
+  cfg.r[1] = DEFAULT_R_OHMS[1];
+}
+
+bool settingsValid(const Settings &t) {
+  return t.magic == SETTINGS_MAGIC && t.check == settingsCheck(t) &&
+         t.channels >= 1 && t.channels <= 2 && t.cutoff >= 2.5 && t.cutoff <= 3.4 &&
+         t.vcc >= 4.5 && t.vcc <= 5.5 && t.r[0] >= 0.5 && t.r[0] <= 50 && t.r[1] >= 0.5 && t.r[1] <= 50;
+}
+
+void loadSettings() {
+  EEPROM.get(SETTINGS_ADDR, cfg);
+  if (!settingsValid(cfg)) defaultSettings();
+}
+
+void saveSettings() {
+  cfg.check = settingsCheck(cfg);
+  EEPROM.put(SETTINGS_ADDR, cfg);
+}
+
+void printSettings() {
+  Serial.print(F("settings: channels "));
+  Serial.print(cfg.channels);
+  Serial.print(F(", cutoff "));
+  Serial.print(cfg.cutoff, 2);
+  Serial.print(F(" V, VCC "));
+  Serial.print(cfg.vcc, 2);
+  Serial.print(F(" V, R1 "));
+  Serial.print(cfg.r[0], 2);
+  Serial.print(F(" ohm, R2 "));
+  Serial.print(cfg.r[1], 2);
+  Serial.println(F(" ohm"));
+}
+
+// ---------- buttons ----------
+struct Button {
+  bool raw, down;
+  unsigned long changedMs, downMs, repeatMs;
+  bool longDone;
+};
+Button btn[3];
+
+enum Event { NONE, MENU_CLICK, MENU_LONG, STEP_UP, STEP_DOWN };
+int stepSize = 1;   // grows while + or - is held
+
+Event pollButtons() {
+  unsigned long now = millis();
+  Event e = NONE;
+  for (byte b = 0; b < 3; b++) {
+    Button &k = btn[b];
+    bool raw = digitalRead(PIN_BTN[b]) == LOW;
+    if (raw != k.raw) {
+      k.raw = raw;
+      k.changedMs = now;
+    }
+    if (now - k.changedMs < DEBOUNCE_MS || raw == k.down) {
+      if (k.down && b == BTN_MENU && !k.longDone && now - k.downMs >= LONG_PRESS_MS) {
+        k.longDone = true;
+        e = MENU_LONG;
+      }
+      if (k.down && b != BTN_MENU && now - k.downMs >= 500 && now - k.repeatMs >= 100) {
+        k.repeatMs = now;
+        stepSize = now - k.downMs >= 3000 ? 10 : 1;
+        e = b == BTN_UP ? STEP_UP : STEP_DOWN;
+      }
+      continue;
+    }
+    k.down = raw;
+    if (raw) {                       // pressed
+      k.downMs = k.repeatMs = now;
+      k.longDone = false;
+      if (b != BTN_MENU) {
+        stepSize = 1;
+        e = b == BTN_UP ? STEP_UP : STEP_DOWN;
+      }
+    } else if (b == BTN_MENU && !k.longDone) {
+      e = MENU_CLICK;                // released before the long press
+    }
+  }
+  return e;
+}
+
+// ---------- setup menu ----------
+enum Item { IT_CUTOFF, IT_R1, IT_R2, IT_VCC, IT_CHANNELS, IT_DEFAULTS, IT_EXIT, IT_COUNT };
+bool menuOpen = false;
+byte item = 0;
+unsigned long menuMs = 0;
+char note[21] = "";                  // short message on the last LCD row
+unsigned long noteUntil = 0;
+
+void showNote(const char *text) {
+  strncpy(note, text, 20);
+  note[20] = 0;
+  noteUntil = millis() + 3000;
+}
+
+bool anyRunning() {
+  for (byte i = 0; i < cfg.channels; i++)
+    if (ch[i].state == RUNNING) return true;
+  return false;
+}
+
+void nextItem() {
+  do item = (item + 1) % IT_COUNT;
+  while (item == IT_R2 && cfg.channels == 1);
+}
+
+void openMenu() {
+  menuOpen = true;
+  item = IT_CUTOFF;
+  menuMs = millis();
+  Serial.println(F("setup menu"));
+}
+
+void closeMenu() {
+  menuOpen = false;
+  saveSettings();
+  printSettings();
+  showNote("Settings saved");
+}
+
+float stepped(float v, float step, int dir, float lo, float hi) {
+  v += dir * step * stepSize;
+  v = round(v / step) * step;        // keep values on the step grid
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+void changeItem(int dir) {
+  switch (item) {
+    case IT_CUTOFF:   cfg.cutoff = stepped(cfg.cutoff, 0.05, dir, 2.5, 3.4); break;
+    case IT_R1:       cfg.r[0] = stepped(cfg.r[0], 0.01, dir, 0.5, 50); break;
+    case IT_R2:       cfg.r[1] = stepped(cfg.r[1], 0.01, dir, 0.5, 50); break;
+    case IT_VCC:      cfg.vcc = stepped(cfg.vcc, 0.01, dir, 4.5, 5.5); break;
+    case IT_CHANNELS: cfg.channels = cfg.channels == 1 ? 2 : 1; break;
+    case IT_DEFAULTS: defaultSettings(); showNote("Defaults restored"); break;
+    default: break;
+  }
+}
+
+void drawMenu() {
+  if (!lcd) return;
+  char line[32], v[8], w[8];
+  byte shown = cfg.channels == 1 ? IT_COUNT - 1 : IT_COUNT;
+  byte pos = item + 1 - (cfg.channels == 1 && item > IT_R2 ? 1 : 0);
+  snprintf(line, sizeof(line), "SETUP %d/%d", pos, shown);
+  lcdRow(0, line);
+  const char *hint = "";
+  switch (item) {
+    case IT_CUTOFF:
+      dtostrf(cfg.cutoff, 4, 2, v);
+      snprintf(line, sizeof(line), "Cutoff      %s V", v);
+      hint = "Stop at (2.50-3.40)";
+      break;
+    case IT_R1:
+    case IT_R2:
+      dtostrf(cfg.r[item == IT_R1 ? 0 : 1], 5, 2, v);
+      snprintf(line, sizeof(line), "Load R%d    %s ohm", item == IT_R1 ? 1 : 2, v);
+      hint = "Measured, joined";
+      break;
+    case IT_VCC:
+      dtostrf(cfg.vcc, 4, 2, v);
+      snprintf(line, sizeof(line), "Nano 5V     %s V", v);
+      dtostrf(readVolts(PIN_CELL[0]), 4, 2, w);
+      snprintf(note, sizeof(note), "Cell 1 now  %s V", w);   // live: match a multimeter
+      hint = note;
+      break;
+    case IT_CHANNELS:
+      snprintf(line, sizeof(line), "Channels    %d", cfg.channels);
+      hint = "1 or 2 cells";
+      break;
+    case IT_DEFAULTS:
+      snprintf(line, sizeof(line), "Restore defaults");
+      hint = noteUntil > millis() ? "Done" : "+ or -: restore";
+      break;
+    default:
+      snprintf(line, sizeof(line), "Save and exit");
+      hint = "MENU: save";
+      break;
+  }
+  lcdRow(1, line);
+  lcdRow(2, hint);
+  lcdRow(3, "MENU next  +/- set");
+}
+
+void stopAll() {
+  for (byte i = 0; i < cfg.channels; i++) {
+    Channel &c = ch[i];
+    if (c.state != RUNNING) continue;
+    digitalWrite(PIN_GATE[i], LOW);
+    c.fault = false;
+    c.state = DONE;
+    saveChannel(i);
+    printName(i);
+    Serial.println(F("stopped by button"));
+  }
+  showNote("Stopped");
+}
+
+// returns true while the menu owns the display
+bool handleUi() {
+  Event e = pollButtons();
+  if (!menuOpen) {
+    if (e == MENU_CLICK) {
+      if (anyRunning()) showNote("Hold MENU 2s: stop");
+      else openMenu();
+    } else if (e == MENU_LONG && anyRunning()) {
+      stopAll();
+    }
+    return menuOpen;
+  }
+  if (e != NONE) menuMs = millis();
+  if (e == MENU_CLICK) {
+    if (item == IT_EXIT) closeMenu();
+    else nextItem();
+  } else if (e == MENU_LONG || millis() - menuMs >= MENU_TIMEOUT_MS) {
+    closeMenu();
+  } else if (e == STEP_UP || e == STEP_DOWN) {
+    changeItem(e == STEP_UP ? 1 : -1);
+  }
+  static unsigned long drawn = 0;
+  if (menuOpen && (e != NONE || millis() - drawn >= 500)) {
+    drawn = millis();
+    drawMenu();
+  }
+  return menuOpen;
+}
+
 void setup() {
   for (byte i = 0; i < 2; i++) {
     digitalWrite(PIN_GATE[i], LOW);
     pinMode(PIN_GATE[i], OUTPUT);
   }
   pinMode(LED_BUILTIN, OUTPUT);
+  for (byte b = 0; b < 3; b++) pinMode(PIN_BTN[b], INPUT_PULLUP);
   Serial.begin(115200);
+  loadSettings();
   Serial.println(F("18650 capacity tester, MOSFET + LCD"));
+  printSettings();
   setupLcd();
-  for (byte i = 0; i < CHANNELS; i++) restoreChannel(i);
+  for (byte i = 0; i < cfg.channels; i++) restoreChannel(i);
 }
 
 void loop() {
+  if (handleUi()) return;   // menu open: no channel is running, nothing else to do
   static unsigned long tick = 0;
   static byte seconds = 0;
   if (millis() - tick < SAMPLE_MS) return;
@@ -345,7 +606,7 @@ void loop() {
   }
 
   bool allDone = true;
-  for (byte i = 0; i < CHANNELS; i++) {
+  for (byte i = 0; i < cfg.channels; i++) {
     float lastVolts = ch[i].volts;  // DONE and PAUSED keep the last voltage under load
     if (ch[i].state == DONE || ch[i].state == PAUSED) {
       Saved s;
@@ -359,6 +620,12 @@ void loop() {
     if (ch[i].state != DONE) allDone = false;
     if (logNow) printStatus(i);
     if (lcd) lcdChannel(i);
+  }
+  if (lcd && cfg.channels == 1) {    // rows 2-3 are free with one channel
+    lcdRow(2, "");
+    lcdRow(3, noteUntil > millis() ? note : "MENU: setup");
+  } else if (lcd && noteUntil > millis()) {
+    lcdRow(3, note);
   }
   digitalWrite(LED_BUILTIN, allDone ? HIGH : LOW);  // L lights when every channel is done
 }
