@@ -1,4 +1,4 @@
-// Wiring check for the 18650 capacity tester, channel 1 only (A0, A1, D9).
+// Wiring check for the 18650 capacity tester (A0, A1, D9).
 // Switches the load OFF 5 s / ON 5 s, prints both voltages and a verdict.
 // Stays OFF if the cell is below 3.2 V. Remove the cell when finished.
 
@@ -10,7 +10,7 @@ const byte PIN_GATE  = 9;
 const float MIN_CELL_VOLTS = 3.20;
 
 float readVolts(byte pin) {
-  analogRead(pin);  // discard the first reading after switching channel
+  analogRead(pin);  // discard the first reading after switching input
   unsigned long sum = 0;
   for (byte i = 0; i < 64; i++) sum += analogRead(pin);
   return (sum / 64.0) * VCC_VOLTS / 1024.0;
@@ -29,7 +29,7 @@ void setup() {
   digitalWrite(PIN_GATE, LOW);
   pinMode(PIN_GATE, OUTPUT);
   Serial.begin(115200);
-  Serial.println(F("Wiring check, channel 1"));
+  Serial.println(F("Wiring check"));
 }
 
 void loop() {

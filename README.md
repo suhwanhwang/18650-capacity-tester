@@ -9,14 +9,13 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 | 폴더 | 용도 | 상태 |
 | --- | --- | --- |
 | `wiring_check` | 측정 전에 MOSFET과 A0·A1 배선 점검 | 실제 보드에서 확인 (셀 없음 감지는 이후 추가) |
-| `capacity_tester` | 용량 측정, Serial 출력 | 실제 보드에서 약 690mA 방전과 용량 누적 확인 |
-| `capacity_tester_lcd` | 위와 같고 20x4 I2C LCD에도 표시 (지금 쓰는 버전) | 실제 보드와 LCD에서 약 720mA 방전과 표시 확인 |
+| `capacity_tester_lcd` | 용량 측정. 20x4 I2C LCD와 Serial에 표시, 버튼으로 설정 | 실제 보드와 LCD에서 약 720mA 방전과 표시 확인 |
 
 셀 하나를 끝까지 방전시켜 3.0V 자동 종료까지 확인했습니다.
 
 `capacity_tester_lcd`는 Arduino Library Manager의 **LiquidCrystal I2C** (Frank de Brabander)가 필요합니다.
 
-## 부품 (채널 1개)
+## 부품
 
 | 부품 | 수량 |
 | --- | --- |
@@ -26,24 +25,26 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 | Boost converter (MT3608 계열), 10V로 조정 | 1 |
 | 10kΩ 저항 | 2 |
 | 18650 홀더 | 1 |
-| 20x4 LCD + PCF8574T I2C 보드 (선택) | 1 |
+| 20x4 LCD + PCF8574T I2C 보드 | 1 |
+| Tact 버튼 (설정 메뉴용) | 3 |
 | 만능기판 7 × 9cm (30 × 24칸), 5핀 pin header | 1 |
 
 ## 배선
 
 ![배선도](docs/wiring.svg)
 
-| 연결 | 채널 1 | 채널 2 (선택) |
-| --- | --- | --- |
-| 셀(+) → 10kΩ → | A0 | A2 |
-| LOAD → 10kΩ → | A1 | A3 |
-| 모듈 PWM | D9 | D10 |
-| 모듈 + | Boost converter VOUT+ (10V) | 같은 VOUT+ |
-| 모듈 −, 모듈 GND, 셀(−) | Nano GND | Nano GND |
+| 연결 | Nano |
+| --- | --- |
+| 셀(+) → 10kΩ → | A0 |
+| LOAD → 10kΩ → | A1 |
+| 모듈 PWM | D9 |
+| 모듈 + | Boost converter VOUT+ (10V) |
+| 모듈 −, 모듈 GND, 셀(−) | GND |
 
 - Boost converter: VIN+ → Nano 5V, VIN−·VOUT− → GND
 - 방전 경로: 셀(+) → 5Ω → LOAD, 모듈 − → 셀(−). 굵고 짧은 선을 씁니다.
 - LCD: VCC → Nano 5V, GND → GND, SDA → A4, SCL → A5
+- Tact 버튼 3개: 한쪽 다리는 각각 D2(MENU), D3(+), D4(−), 다른 쪽은 모두 GND. Nano 내부 pull-up을 쓰므로 저항은 필요 없습니다. Nano 윗줄에서 USB 쪽부터 9번째가 D4, 10번째가 D3, 11번째가 D2입니다.
 
 ### 모듈 +에 10V를 넣는 이유
 
@@ -78,24 +79,35 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 ## 사용법
 
 1. 모듈을 연결하기 전에 boost converter 출력을 10V로 맞춥니다.
-2. Nano 5V 핀 전압을 재서 `VCC_VOLTS`에, 병렬 저항의 실제 값을 재서 `R_OHMS`에 넣습니다.
+2. Nano 5V 핀 전압과 병렬 저항의 실제 값을 잽니다. 이 값은 스케치를 올린 뒤 아래 설정 메뉴에서 넣습니다.
 3. `wiring_check`를 올리고 셀을 끼워 `[OK]`가 나오는지 확인한 뒤 셀을 뺍니다.
-4. 셀을 뺀 상태에서 `capacity_tester_lcd`(LCD가 없으면 `capacity_tester`)를 올리고 Serial Monitor를 115200으로 엽니다.
+4. 셀을 뺀 상태에서 `capacity_tester_lcd`를 올리고, 설정 메뉴에서 Nano 5V와 Load R을 맞춥니다. Serial Monitor는 115200으로 엽니다.
 5. 4.2V로 완충한 셀을 끼우면 약 5초 뒤 시작합니다.
 6. `DONE`이 나오면 셀을 빼고 충전합니다.
 
-셀 2개를 동시에 재려면 `CHANNELS`를 2로 바꿉니다.
+### 설정 메뉴 (`capacity_tester_lcd`)
+
+측정 중이 아닐 때 MENU를 누르면 LCD에 설정 화면이 열립니다. MENU로 다음 항목, +/−로 값을 바꾸고, 마지막 "Save and exit"에서 MENU를 누르면 EEPROM에 저장됩니다. MENU를 2초 누르거나 30초 동안 아무것도 누르지 않아도 저장하고 나갑니다. 버튼을 누르고 있으면 값이 계속 바뀌고, 3초가 지나면 10배씩 바뀝니다.
+
+| 항목 | 범위 | 단위 | 설명 |
+| --- | --- | --- | --- |
+| Cutoff | 2.50~3.40 (0.05씩) | V | 방전을 멈출 셀 전압 |
+| Load R | 0.50~50.00 (0.01씩) | Ω | 병렬로 묶은 부하 저항의 실제 값 |
+| Nano 5V | 4.50~5.50 (0.01씩) | V | Nano 5V 핀 전압. 아래 줄에 셀 전압이 실시간으로 나오므로, 멀티미터 값과 같아지도록 맞춰도 됩니다 |
+| Restore defaults | | | +나 −를 누르면 코드의 기본값으로 되돌립니다 |
+
+측정 중에 MENU를 누르면 메뉴가 열리지 않고 "Hold MENU 2s: stop"이 나옵니다. MENU를 2초 누르면 측정을 멈추고 그때까지의 값을 `DONE`으로 남깁니다. 설정은 측정이 멈춰 있는 동안에만 바뀌지만, `PAUSE` 상태에서 저항이나 5V 값을 바꾸면 이어서 잴 때 바뀐 값으로 계산되니 주의합니다.
 
 `capacity_tester_lcd`는 측정값을 1분마다 EEPROM에 저장합니다. 측정 중에 전원이 꺼지거나 리셋되면, 다시 켠 뒤 같은 셀을 그대로 두면(또는 다시 끼우면) 저장된 값에 이어서 잽니다. 새로 충전한 셀을 끼우면 새 측정을 시작합니다. 끝난 결과도 저장되어 전원을 껐다 켜도 LCD에 남습니다. 전원이 꺼져 있는 동안에는 방전되지 않으므로, 놓치는 양은 마지막 저장 이후 최대 1분 분량입니다.
 
 이어서 재는 것은 Nano 전원이 꺼지거나 리셋된 경우에만 됩니다. Nano가 켜진 채로 측정 중에 셀을 빼면 약 5초 뒤 배선 문제로 보고 `ERROR`로 멈추며, 같은 셀을 다시 끼우거나 리셋해도 이어서 재지 않습니다. 측정 중에 셀을 빼야 한다면 USB를 먼저 빼서 전원을 끈 뒤 셀을 빼고, 다시 끼운 다음 USB를 꽂습니다.
 
 ```
-CH1: start
-CH1: 3.728 V, 690 mA, 2 mAh, 0.01 Wh, 0.1 min
+start
+3.728 V, 690 mA, 2 mAh, 0.01 Wh, 0.1 min
 ```
 
-Serial Monitor를 다시 열거나 새로 업로드하면 Nano가 리셋되어 누적값이 사라집니다.
+Serial Monitor를 다시 열거나 새로 업로드하면 Nano가 리셋되지만, 위처럼 이어서 잽니다.
 
 ## 측정 예
 
