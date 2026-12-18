@@ -51,6 +51,7 @@ struct Channel {
 };
 Channel ch[2];
 LiquidCrystal_I2C *lcd = NULL;  // stays NULL when no LCD answers
+const unsigned long LCD_REINIT_MS = 60000;  // re-initialise the LCD every minute
 
 float readVolts(byte pin) {
   analogRead(pin);  // discard the first reading after switching channel
@@ -208,6 +209,15 @@ void loop() {
   tick = millis();
   bool logNow = ++seconds >= LOG_EVERY;
   if (logNow) seconds = 0;
+
+  // Noise (touching wires, a multimeter probe) can make the LCD lose sync and show garbage.
+  // Re-initialising it every minute brings it back; the measurement itself is not affected.
+  static unsigned long lastLcdInit = 0;
+  if (lcd && millis() - lastLcdInit >= LCD_REINIT_MS) {
+    lastLcdInit = millis();
+    lcd->init();
+    lcd->backlight();
+  }
 
   bool allDone = true;
   for (byte i = 0; i < CHANNELS; i++) {
