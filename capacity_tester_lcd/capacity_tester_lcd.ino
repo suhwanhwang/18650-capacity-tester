@@ -85,6 +85,8 @@ Settings cfg;
 const byte PIN_BTN[3] = { 2, 3, 4 };   // MENU, +, -
 enum { BTN_MENU, BTN_UP, BTN_DOWN };
 const unsigned long DEBOUNCE_MS = 30, LONG_PRESS_MS = 2000, MENU_TIMEOUT_MS = 30000;
+// Declared before the first function: the Arduino IDE puts its generated prototypes there.
+enum Event { NONE, MENU_CLICK, MENU_LONG, STEP_UP, STEP_DOWN };
 
 float readVolts(byte pin) {
   analogRead(pin);  // discard the first reading after switching input
@@ -353,7 +355,6 @@ struct Button {
 };
 Button btn[3];
 
-enum Event { NONE, MENU_CLICK, MENU_LONG, STEP_UP, STEP_DOWN };
 int stepSize = 1;   // grows while + or - is held
 
 Event pollButtons() {
