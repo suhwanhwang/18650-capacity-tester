@@ -20,7 +20,7 @@
 #include <LiquidCrystal_I2C.h>
 
 // ---- Defaults: all of these can be changed later in the LCD setup menu ----
-const float DEFAULT_VCC_VOLTS = 5.23;  // actual voltage on the Nano 5V pin
+const float DEFAULT_VCC_VOLTS = 5.00;  // Nano 5V pin: measure it and set it in the menu
 const float DEFAULT_R_OHMS    = 5.0;   // actual value of the load resistors joined in parallel
 
 const float DEFAULT_CUTOFF_VOLTS = 3.00;  // stop discharging at this cell voltage (under load)
