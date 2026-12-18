@@ -9,8 +9,7 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 | 폴더 | 용도 | 상태 |
 | --- | --- | --- |
 | `wiring_check` | 측정 전에 MOSFET과 A0·A1 배선 점검 | 실제 보드에서 확인 (셀 없음 감지는 이후 추가) |
-| `capacity_tester` | 용량 측정, Serial 출력 | 실제 보드에서 약 690mA 방전과 용량 누적 확인 |
-| `capacity_tester_lcd` | 위와 같고 20x4 I2C LCD에도 표시 (지금 쓰는 버전) | 실제 보드와 LCD에서 약 720mA 방전과 표시 확인 |
+| `capacity_tester_lcd` | 용량 측정. 20x4 I2C LCD와 Serial에 표시, 버튼으로 설정 | 실제 보드와 LCD에서 약 720mA 방전과 표시 확인 |
 
 셀 하나를 끝까지 방전시켜 3.0V 자동 종료까지 확인했습니다.
 
@@ -26,8 +25,8 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 | Boost converter (MT3608 계열), 10V로 조정 | 1 |
 | 10kΩ 저항 | 2 |
 | 18650 홀더 | 1 |
-| 20x4 LCD + PCF8574T I2C 보드 (선택) | 1 |
-| Tact 버튼 (선택, LCD 버전의 설정 메뉴용) | 3 |
+| 20x4 LCD + PCF8574T I2C 보드 | 1 |
+| Tact 버튼 (설정 메뉴용) | 3 |
 | 만능기판 7 × 9cm (30 × 24칸), 5핀 pin header | 1 |
 
 ## 배선
@@ -80,9 +79,9 @@ Arduino Nano로 만든 18650 셀 용량 측정기입니다. 완충한 셀을 5Ω
 ## 사용법
 
 1. 모듈을 연결하기 전에 boost converter 출력을 10V로 맞춥니다.
-2. Nano 5V 핀 전압과 병렬 저항의 실제 값을 잽니다. `capacity_tester_lcd`는 아래 설정 메뉴에서 넣고, `capacity_tester`는 코드의 `VCC_VOLTS`, `R_OHMS`를 고칩니다.
+2. Nano 5V 핀 전압과 병렬 저항의 실제 값을 잽니다. 이 값은 스케치를 올린 뒤 아래 설정 메뉴에서 넣습니다.
 3. `wiring_check`를 올리고 셀을 끼워 `[OK]`가 나오는지 확인한 뒤 셀을 뺍니다.
-4. 셀을 뺀 상태에서 `capacity_tester_lcd`(LCD가 없으면 `capacity_tester`)를 올리고 Serial Monitor를 115200으로 엽니다.
+4. 셀을 뺀 상태에서 `capacity_tester_lcd`를 올리고, 설정 메뉴에서 Nano 5V와 Load R을 맞춥니다. Serial Monitor는 115200으로 엽니다.
 5. 4.2V로 완충한 셀을 끼우면 약 5초 뒤 시작합니다.
 6. `DONE`이 나오면 셀을 빼고 충전합니다.
 
@@ -108,7 +107,7 @@ start
 3.728 V, 690 mA, 2 mAh, 0.01 Wh, 0.1 min
 ```
 
-Serial Monitor를 다시 열거나 새로 업로드하면 Nano가 리셋됩니다. `capacity_tester`는 누적값이 사라지고, `capacity_tester_lcd`는 위처럼 이어서 잽니다.
+Serial Monitor를 다시 열거나 새로 업로드하면 Nano가 리셋되지만, 위처럼 이어서 잽니다.
 
 ## 측정 예
 
