@@ -17,6 +17,7 @@
 // Needs the "LiquidCrystal I2C" library by Frank de Brabander.
 // The tester also works without the LCD (Serial only).
 
+#include <EEPROM.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 
@@ -39,16 +40,36 @@ const byte PIN_GATE[2]  = { 9, 10 };
 const unsigned long SAMPLE_MS = 1000;
 const byte LOG_EVERY = 10;  // seconds
 
-enum State { WAITING, RUNNING, DONE };
+// ---- Resume after power loss ----
+// The running total is saved to EEPROM every minute and at the end. After a reset or a power cut
+// the tester waits for a cell: the same, partly discharged cell resumes the saved measurement,
+// a freshly charged cell starts a new one. Nothing is discharged while the Nano has no power,
+// so at most the last minute (up to about 20 mAh at 1 A) is missed.
+const unsigned long SAVE_EVERY_MS = 60000;
+const float RESUME_MARGIN   = 0.40;  // a resting cell recovers about 0.3 V above its last loaded voltage
+const float MIN_RESUME_MAH  = 50;    // smaller saved totals are dropped: just start again
+
+enum State { WAITING, RUNNING, DONE, PAUSED };   // PAUSED = restored from EEPROM, waiting for the cell
 
 struct Channel {
   State state;
   bool fault;
   bool loadSeen;  // true once normal load current was measured
+  bool resumed;   // resumed from EEPROM and no load current seen yet
   byte count;     // consecutive samples: good voltage (WAITING) or low current (RUNNING)
   float volts, amps, mAh, mWh;
-  unsigned long startMs, lastMs;
+  unsigned long startMs, lastMs, savedMs;
 };
+
+struct Saved {          // one record per channel in EEPROM
+  uint16_t magic;
+  uint8_t state, fault;
+  float mAh, mWh, lastVolts;
+  uint32_t elapsedMs;
+  uint8_t check;
+};
+const uint16_t SAVED_MAGIC = 0x1865;
+const int SAVED_SIZE = 32;
 Channel ch[2];
 LiquidCrystal_I2C *lcd = NULL;  // stays NULL when no LCD answers
 const unsigned long LCD_REINIT_MS = 60000;  // re-initialise the LCD every minute
@@ -92,7 +113,7 @@ void lcdChannel(byte i) {
   Channel &c = ch[i];
   char line[32], v[8], wh[8];
   dtostrf(c.volts, 4, 2, v);
-  const char *name = c.state == RUNNING ? "RUN" : c.fault ? "ERROR" : c.state == DONE ? "DONE" : "WAIT";
+  const char *name = c.state == RUNNING ? "RUN" : c.state == PAUSED ? "PAUSE" : c.fault ? "ERROR" : c.state == DONE ? "DONE" : "WAIT";
   int mA = c.state == RUNNING ? (int)(c.amps * 1000.0 + 0.5) : 0;
   snprintf(line, sizeof(line), "%d %-5s %sV %4dmA", i + 1, name, v, mA);
   lcdRow(i * 2, line);
@@ -106,6 +127,56 @@ void lcdChannel(byte i) {
   snprintf(line, sizeof(line), "%4dmAh %sWh %d:%02d", (int)(c.mAh + 0.5), wh,
            (int)(minutes / 60), (int)(minutes % 60));
   lcdRow(i * 2 + 1, line);
+}
+
+void printName(byte i);
+
+uint8_t checkByte(const Saved &s) {
+  const uint8_t *p = (const uint8_t *)&s;
+  uint8_t x = 0x5A;
+  for (byte k = 0; k < offsetof(Saved, check); k++) x = (x << 1 | x >> 7) ^ p[k];
+  return x;
+}
+
+void saveChannel(byte i) {
+  Channel &c = ch[i];
+  Saved s;
+  s.magic = SAVED_MAGIC;
+  s.state = c.state;
+  s.fault = c.fault;
+  s.mAh = c.mAh;
+  s.mWh = c.mWh;
+  s.lastVolts = c.volts;
+  s.elapsedMs = c.lastMs - c.startMs;
+  s.check = checkByte(s);
+  EEPROM.put(i * SAVED_SIZE, s);   // put() only rewrites bytes that changed
+  c.savedMs = millis();
+}
+
+void clearSaved(byte i) {
+  Saved s;
+  EEPROM.get(i * SAVED_SIZE, s);
+  if (s.magic == SAVED_MAGIC) EEPROM.put(i * SAVED_SIZE, (uint16_t)0);
+}
+
+void restoreChannel(byte i) {
+  Channel &c = ch[i];
+  Saved s;
+  EEPROM.get(i * SAVED_SIZE, s);
+  if (s.magic != SAVED_MAGIC || s.check != checkByte(s)) return;
+  if (s.state != RUNNING && s.state != DONE) return;
+  if (s.state == RUNNING && s.mAh < MIN_RESUME_MAH) return;
+  c.state = s.state == RUNNING ? PAUSED : DONE;
+  c.fault = s.fault;
+  c.mAh = s.mAh;
+  c.mWh = s.mWh;
+  c.volts = s.lastVolts;
+  c.lastMs = millis();
+  c.startMs = c.lastMs - s.elapsedMs;
+  printName(i);
+  Serial.print(c.state == PAUSED ? F("restored, insert the same cell to resume: ") : F("restored result: "));
+  Serial.print(c.mAh, 0);
+  Serial.println(F(" mAh"));
 }
 
 void printName(byte i) {
@@ -128,6 +199,8 @@ void printStatus(byte i) {
     Serial.print(F(" V, "));
     Serial.print(c.amps * 1000.0, 0);
     Serial.print(F(" mA, "));
+  } else if (c.state == PAUSED) {
+    Serial.print(F("paused, insert the same cell to resume. Saved: "));
   } else if (c.fault) {
     Serial.print(F("ERROR: load current too low. Partial: "));
   } else {
@@ -141,21 +214,59 @@ void printStatus(byte i) {
   Serial.println(F(" min"));
 }
 
-void updateWaiting(byte i) {
+bool chargedCell(const Channel &c) {
+  return c.volts >= MIN_START_VOLTS && c.volts <= MAX_SAFE_VOLTS;
+}
+
+void startNew(byte i) {
   Channel &c = ch[i];
-  if (c.volts < MIN_START_VOLTS || c.volts > MAX_SAFE_VOLTS) {
-    c.count = 0;
-    return;
-  }
-  if (++c.count < STABLE_SAMPLES) return;
   c.count = 0;
   c.loadSeen = false;
+  c.resumed = false;
+  c.fault = false;
   c.mAh = c.mWh = 0;
   c.startMs = c.lastMs = millis();
   c.state = RUNNING;
   digitalWrite(PIN_GATE[i], HIGH);
+  saveChannel(i);
   printName(i);
   Serial.println(F("start"));
+}
+
+void updateWaiting(byte i) {
+  Channel &c = ch[i];
+  if (!chargedCell(c)) {
+    c.count = 0;
+    return;
+  }
+  if (++c.count >= STABLE_SAMPLES) startNew(i);
+}
+
+// DONE: the result stays on screen until a freshly charged cell is inserted.
+// PAUSED: the same cell (no higher than its last voltage plus the rest recovery) resumes.
+void updateRestored(byte i, float lastVolts) {
+  Channel &c = ch[i];
+  bool fresh = chargedCell(c) && c.volts > lastVolts + RESUME_MARGIN;
+  bool same = c.state == PAUSED && c.volts > CUTOFF_VOLTS && c.volts <= lastVolts + RESUME_MARGIN;
+  if (!fresh && !same) {
+    c.count = 0;
+    return;
+  }
+  if (++c.count < STABLE_SAMPLES) return;
+  if (fresh) {
+    startNew(i);
+    return;
+  }
+  c.count = 0;
+  c.loadSeen = false;
+  c.resumed = true;
+  c.state = RUNNING;
+  unsigned long elapsed = c.lastMs - c.startMs;
+  c.lastMs = millis();
+  c.startMs = c.lastMs - elapsed;
+  digitalWrite(PIN_GATE[i], HIGH);
+  printName(i);
+  Serial.println(F("resume"));
 }
 
 void updateRunning(byte i) {
@@ -174,20 +285,33 @@ void updateRunning(byte i) {
   } else {
     c.count = 0;
     c.loadSeen = true;
+    c.resumed = false;
   }
   bool noLoad = c.count >= STABLE_SAMPLES;
-  if (c.volts > CUTOFF_VOLTS && !noLoad) return;
+  if (c.volts > CUTOFF_VOLTS && !noLoad) {
+    if (now - c.savedMs >= SAVE_EVERY_MS) saveChannel(i);
+    return;
+  }
 
   digitalWrite(PIN_GATE[i], LOW);
   c.count = 0;
+  if (!c.loadSeen && c.resumed) {  // resumed, but no current: keep the saved total and wait again
+    c.resumed = false;
+    c.state = PAUSED;
+    printName(i);
+    Serial.println(F("no load current, still paused"));
+    return;
+  }
   if (!c.loadSeen) {  // never really started: no cell, or wiring problem
     c.state = WAITING;
+    clearSaved(i);
     printName(i);
     Serial.println(F("no load current, check cell and wiring"));
     return;
   }
   c.fault = noLoad;
   c.state = DONE;
+  saveChannel(i);
   printStatus(i);
 }
 
@@ -200,6 +324,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println(F("18650 capacity tester, MOSFET + LCD"));
   setupLcd();
+  for (byte i = 0; i < CHANNELS; i++) restoreChannel(i);
 }
 
 void loop() {
@@ -221,8 +346,15 @@ void loop() {
 
   bool allDone = true;
   for (byte i = 0; i < CHANNELS; i++) {
+    float lastVolts = ch[i].volts;  // DONE and PAUSED keep the last voltage under load
+    if (ch[i].state == DONE || ch[i].state == PAUSED) {
+      Saved s;
+      EEPROM.get(i * SAVED_SIZE, s);
+      if (s.magic == SAVED_MAGIC) lastVolts = s.lastVolts;
+    }
     ch[i].volts = readVolts(PIN_CELL[i]);
     if (ch[i].state == WAITING) updateWaiting(i);
+    else if (ch[i].state == DONE || ch[i].state == PAUSED) updateRestored(i, lastVolts);
     else if (ch[i].state == RUNNING) updateRunning(i);
     if (ch[i].state != DONE) allDone = false;
     if (logNow) printStatus(i);
