@@ -265,7 +265,8 @@ void updateRestored(float lastVolts) {
 }
 
 void updateRunning() {
-  c.amps = (c.volts - readVolts(PIN_DRAIN)) / cfg.r;
+  float drain = readVolts(PIN_DRAIN);
+  c.amps = (c.volts - drain) / cfg.r;
   if (c.amps < 0) c.amps = 0;
 
   unsigned long now = millis();
@@ -298,7 +299,13 @@ void updateRunning() {
   if (!c.loadSeen) {  // never really started: no cell, or wiring problem
     c.state = WAITING;
     clearSaved();
-    Serial.println(F("no load current, check cell and wiring"));
+    Serial.print(F("no load current: cell "));   // the numbers show where the voltage is lost
+    Serial.print(c.volts, 2);
+    Serial.print(F(" V, LOAD "));
+    Serial.print(drain, 2);
+    Serial.print(F(" V, "));
+    Serial.print(c.amps * 1000.0, 0);
+    Serial.println(F(" mA. Check cell and wiring"));
     return;
   }
   c.fault = noLoad;
